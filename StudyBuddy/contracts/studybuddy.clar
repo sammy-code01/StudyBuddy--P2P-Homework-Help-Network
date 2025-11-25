@@ -236,3 +236,45 @@
         (ok rating-id)
     )
 )
+
+;; Close a request without accepting any response
+;; #[allow(unchecked_data)]
+(define-public (close-request (request-id uint))
+    (let
+        (
+            (request (unwrap! (map-get? help-requests request-id) err-not-found))
+        )
+        (asserts! (is-eq tx-sender (get requester request)) err-unauthorized)
+        (asserts! (is-eq (get status request) "open") err-unauthorized)
+        
+        (ok (map-set help-requests request-id (merge request { status: "closed" })))
+    )
+)
+
+;; Update request description
+;; #[allow(unchecked_data)]
+(define-public (update-request-description (request-id uint) (new-description (string-ascii 256)))
+    (let
+        (
+            (request (unwrap! (map-get? help-requests request-id) err-not-found))
+        )
+        (asserts! (is-eq tx-sender (get requester request)) err-unauthorized)
+        (asserts! (is-eq (get status request) "open") err-unauthorized)
+        
+        (ok (map-set help-requests request-id (merge request { description: new-description })))
+    )
+)
+
+;; Reopen a closed request
+;; #[allow(unchecked_data)]
+(define-public (reopen-request (request-id uint))
+    (let
+        (
+            (request (unwrap! (map-get? help-requests request-id) err-not-found))
+        )
+        (asserts! (is-eq tx-sender (get requester request)) err-unauthorized)
+        (asserts! (is-eq (get status request) "closed") err-unauthorized)
+        
+        (ok (map-set help-requests request-id (merge request { status: "open", helper: none })))
+    )
+)
