@@ -278,3 +278,117 @@
         (ok (map-set help-requests request-id (merge request { status: "open", helper: none })))
     )
 )
+
+;; Read-only Functions
+
+;; Get help request details
+(define-read-only (get-request (request-id uint))
+    (map-get? help-requests request-id)
+)
+
+;; Get help response details
+(define-read-only (get-response (response-id uint))
+    (map-get? help-responses response-id)
+)
+
+;; Get all responses for a request
+(define-read-only (get-request-responses (request-id uint))
+    (default-to (list) (map-get? request-responses request-id))
+)
+
+;; Get user's help requests
+(define-read-only (get-user-requests (user principal))
+    (default-to (list) (map-get? user-requests user))
+)
+
+;; Get user's help responses
+(define-read-only (get-user-responses (user principal))
+    (default-to (list) (map-get? user-responses user))
+)
+
+;; Get user trust score
+(define-read-only (get-trust-score (user principal))
+    (default-to { total-helps: u0, positive-ratings: u0, negative-ratings: u0, trust-score: u50 }
+        (map-get? user-trust-scores user))
+)
+
+;; Get rating details
+(define-read-only (get-rating (rating-id uint))
+    (map-get? request-ratings rating-id)
+)
+
+;; Check if user has rated a request
+(define-read-only (has-rated (rater principal) (request-id uint))
+    (default-to false (map-get? user-rating-given { rater: rater, request-id: request-id }))
+)
+
+;; Get total request count
+(define-read-only (get-request-count)
+    (ok (var-get request-nonce))
+)
+
+;; Get total response count
+(define-read-only (get-response-count)
+    (ok (var-get response-nonce))
+)
+
+;; Get total rating count
+(define-read-only (get-rating-count)
+    (ok (var-get rating-nonce))
+)
+
+;; Get user statistics summary
+(define-read-only (get-user-stats (user principal))
+    (let
+        (
+            (trust-data (default-to 
+                { total-helps: u0, positive-ratings: u0, negative-ratings: u0, trust-score: u50 }
+                (map-get? user-trust-scores user)))
+            (request-count (len (default-to (list) (map-get? user-requests user))))
+            (response-count (len (default-to (list) (map-get? user-responses user))))
+        )
+        (ok {
+            total-helps: (get total-helps trust-data),
+            positive-ratings: (get positive-ratings trust-data),
+            negative-ratings: (get negative-ratings trust-data),
+            trust-score: (get trust-score trust-data),
+            total-requests: request-count,
+            total-responses: response-count
+        })
+    )
+)
+
+;; Check if a request is open
+(define-read-only (is-request-open (request-id uint))
+    (match (map-get? help-requests request-id)
+        request (ok (is-eq (get status request) "open"))
+        (ok false)
+    )
+)
+
+;; Get helper reputation level based on trust score
+(define-read-only (get-reputation-level (user principal))
+    (let
+        (
+            (trust-data (default-to 
+                { total-helps: u0, positive-ratings: u0, negative-ratings: u0, trust-score: u50 }
+                (map-get? user-trust-scores user)))
+            (score (get trust-score trust-data))
+        )
+        (ok
+            (if (>= score u90)
+                "Expert"
+                (if (>= score u75)
+                    "Advanced"
+                    (if (>= score u60)
+                        "Intermediate"
+                        (if (>= score u40)
+                            "Beginner"
+                            "Novice"
+                        )
+                    )
+                )
+            )
+        )
+    )
+)
