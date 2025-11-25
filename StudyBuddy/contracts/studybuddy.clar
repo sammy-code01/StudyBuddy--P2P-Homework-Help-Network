@@ -151,3 +151,88 @@
         (ok response-id)
     )
 )
+
+;; Accept a help response
+;; #[allow(unchecked_data)]
+(define-public (accept-response (request-id uint) (response-id uint))
+    (let
+        (
+            (request (unwrap! (map-get? help-requests request-id) err-not-found))
+            (response (unwrap! (map-get? help-responses response-id) err-not-found))
+        )
+        (asserts! (is-eq tx-sender (get requester request)) err-unauthorized)
+        (asserts! (is-eq request-id (get request-id response)) err-not-found)
+        (asserts! (is-eq (get status request) "open") err-unauthorized)
+        
+        (map-set help-responses response-id (merge response { accepted: true }))
+        (map-set help-requests request-id 
+            (merge request { 
+                status: "completed",
+                helper: (some (get helper response))
+            }))
+        
+        (let
+            (
+                (helper-stats (default-to 
+                    { total-helps: u0, positive-ratings: u0, negative-ratings: u0, trust-score: u50 }
+                    (map-get? user-trust-scores (get helper response))))
+            )
+            (map-set user-trust-scores (get helper response)
+                (merge helper-stats { total-helps: (+ (get total-helps helper-stats) u1) }))
+        )
+        (ok true)
+    )
+)
+
+;; Rate a helper
+;; #[allow(unchecked_data)]
+(define-public (rate-helper (request-id uint) (rating uint) (comment (string-ascii 200)))
+    (let
+        (
+            (request (unwrap! (map-get? help-requests request-id) err-not-found))
+            (helper (unwrap! (get helper request) err-not-completed))
+            (already-rated (default-to false (map-get? user-rating-given { rater: tx-sender, request-id: request-id })))
+            (helper-score (default-to 
+                { total-helps: u0, positive-ratings: u0, negative-ratings: u0, trust-score: u50 }
+                (map-get? user-trust-scores helper)))
+            (rating-id (var-get rating-nonce))
+        )
+        (asserts! (is-eq tx-sender (get requester request)) err-unauthorized)
+        (asserts! (is-eq (get status request) "completed") err-not-completed)
+        (asserts! (not already-rated) err-already-rated)
+        (asserts! (and (>= rating u1) (<= rating u5)) err-invalid-rating)
+        
+        (map-set request-ratings rating-id {
+            request-id: request-id,
+            rater: tx-sender,
+            helper: helper,
+            rating: rating,
+            comment: comment,
+            timestamp: stacks-block-height
+        })
+        
+        (map-set user-rating-given { rater: tx-sender, request-id: request-id } true)
+        
+        (let
+            (
+                (new-positive (if (>= rating u4) 
+                    (+ (get positive-ratings helper-score) u1) 
+                    (get positive-ratings helper-score)))
+                (new-negative (if (<= rating u2) 
+                    (+ (get negative-ratings helper-score) u1) 
+                    (get negative-ratings helper-score)))
+                (new-total (get total-helps helper-score))
+                (new-trust-score (calculate-trust-score new-positive new-negative new-total))
+            )
+            (map-set user-trust-scores helper {
+                total-helps: new-total,
+                positive-ratings: new-positive,
+                negative-ratings: new-negative,
+                trust-score: new-trust-score
+            })
+        )
+        
+        (var-set rating-nonce (+ rating-id u1))
+        (ok rating-id)
+    )
+)
