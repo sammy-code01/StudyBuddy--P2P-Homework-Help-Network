@@ -95,3 +95,59 @@
         )
     )
 )
+
+;; Public Functions
+
+;; Create a help request
+;; #[allow(unchecked_data)]
+(define-public (create-request (subject (string-ascii 50)) (topic (string-ascii 100)) (description (string-ascii 256)))
+    (let
+        (
+            (request-id (var-get request-nonce))
+            (user-request-list (default-to (list) (map-get? user-requests tx-sender)))
+        )
+        (map-set help-requests request-id {
+            requester: tx-sender,
+            subject: subject,
+            topic: topic,
+            description: description,
+            timestamp: stacks-block-height,
+            status: "open",
+            helper: none
+        })
+        (map-set user-requests tx-sender 
+            (unwrap-panic (as-max-len? (append user-request-list request-id) u50)))
+        (var-set request-nonce (+ request-id u1))
+        (ok request-id)
+    )
+)
+
+;; Submit a help response
+;; #[allow(unchecked_data)]
+(define-public (submit-response (request-id uint) (response-text (string-ascii 500)))
+    (let
+        (
+            (request (unwrap! (map-get? help-requests request-id) err-not-found))
+            (response-id (var-get response-nonce))
+            (response-list (default-to (list) (map-get? request-responses request-id)))
+            (user-response-list (default-to (list) (map-get? user-responses tx-sender)))
+        )
+        (asserts! (is-eq (get status request) "open") err-unauthorized)
+        
+        (map-set help-responses response-id {
+            request-id: request-id,
+            helper: tx-sender,
+            response-text: response-text,
+            timestamp: stacks-block-height,
+            accepted: false
+        })
+        
+        (map-set request-responses request-id 
+            (unwrap-panic (as-max-len? (append response-list response-id) u20)))
+        (map-set user-responses tx-sender 
+            (unwrap-panic (as-max-len? (append user-response-list response-id) u100)))
+        
+        (var-set response-nonce (+ response-id u1))
+        (ok response-id)
+    )
+)
